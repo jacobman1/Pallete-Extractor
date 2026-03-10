@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Palette Extractor</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      background: #0f0f13;
+      color: #fff;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 48px 24px;
+      gap: 40px;
+    }
+
+    h1 {
+      font-size: 1.6rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: #e8e8f0;
+    }
+
+    #drop-zone {
+      width: 100%;
+      max-width: 520px;
+      border: 2px dashed #2e2e3e;
+      border-radius: 18px;
+      padding: 52px 24px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+      background: #16161f;
+      position: relative;
+    }
+
+    #drop-zone.drag-over {
+      border-color: #7c6af7;
+      background: #1c1a2e;
+    }
+
+    #drop-zone input[type="file"] {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+      width: 100%;
+      height: 100%;
+    }
+
+    #drop-zone .icon {
+      font-size: 2.4rem;
+      margin-bottom: 12px;
+    }
+
+    #drop-zone p {
+      color: #7a7a9a;
+      font-size: 0.95rem;
+    }
+
+    #drop-zone p span {
+      color: #9d8ff5;
+      font-weight: 500;
+    }
+
+    #preview-wrap {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 32px;
+      width: 100%;
+      max-width: 660px;
+    }
+
+    #preview {
+      max-width: 100%;
+      max-height: 320px;
+      border-radius: 14px;
+      object-fit: contain;
+      box-shadow: 0 8px 40px rgba(0,0,0,0.5);
+    }
+
+    #palette {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      justify-content: center;
+      width: 100%;
+    }
+
+    .swatch {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      transition: transform 0.15s;
+    }
+
+    .swatch:hover { transform: translateY(-4px); }
+
+    .swatch-color {
+      width: 72px;
+      height: 72px;
+      border-radius: 14px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+      transition: box-shadow 0.2s;
+    }
+
+    .swatch:hover .swatch-color {
+      box-shadow: 0 8px 28px rgba(0,0,0,0.5);
+    }
+
+    .swatch-hex {
+      font-size: 0.78rem;
+      font-family: 'Courier New', monospace;
+      color: #9898b8;
+      letter-spacing: 0.04em;
+    }
+
+    .swatch.copied .swatch-hex {
+      color: #7cdb92;
+    }
+
+    #count-wrap {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    #count-wrap label {
+      font-size: 0.9rem;
+      color: #7a7a9a;
+    }
+
+    #color-count {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 130px;
+      height: 4px;
+      border-radius: 2px;
+      background: #2e2e3e;
+      outline: none;
+      cursor: pointer;
+      accent-color: #7c6af7;
+    }
+
+    #count-label {
+      font-size: 0.9rem;
+      color: #c8c8e0;
+      min-width: 18px;
+      text-align: center;
+    }
+
+    #reset-btn {
+      background: none;
+      border: 1px solid #2e2e3e;
+      color: #7a7a9a;
+      padding: 8px 20px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.85rem;
+      transition: border-color 0.2s, color 0.2s;
+    }
+
+    #reset-btn:hover { border-color: #7c6af7; color: #9d8ff5; }
+
+    canvas { display: none; }
+  </style>
+</head>
+<body>
+
+  <h1>Palette Extractor</h1>
+
+  <div id="drop-zone">
+    <input type="file" id="file-input" accept="image/*" />
+    <div class="icon">🎨</div>
+    <p><span>Click to upload</span> or drag & drop an image</p>
+  </div>
+
+  <div id="preview-wrap">
+    <div id="count-wrap">
+      <label for="color-count">Colors</label>
+      <input type="range" id="color-count" min="2" max="12" value="6" />
+      <span id="count-label">6</span>
+      <button id="reset-btn">New image</button>
+    </div>
+    <img id="preview" />
+    <div id="palette"></div>
+  </div>
+
+  <canvas id="canvas"></canvas>
+
+  <script>
+    const dropZone = document.getElementById('drop-zone');
+    const fileInput = document.getElementById('file-input');
+    const previewWrap = document.getElementById('preview-wrap');
+    const preview = document.getElementById('preview');
+    const paletteEl = document.getElementById('palette');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const colorCount = document.getElementById('color-count');
+    const countLabel = document.getElementById('count-label');
+    const resetBtn = document.getElementById('reset-btn');
+
+    let currentImage = null;
+
+    dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+    dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.classList.remove('drag-over'); loadFile(e.dataTransfer.files[0]); });
+    fileInput.addEventListener('change', e => loadFile(e.target.files[0]));
+    colorCount.addEventListener('input', () => { countLabel.textContent = colorCount.value; if (currentImage) buildPalette(); });
+    resetBtn.addEventListener('click', () => { currentImage = null; previewWrap.style.display = 'none'; dropZone.style.display = 'block'; fileInput.value = ''; });
+
+    function loadFile(file) {
+      if (!file || !file.type.startsWith('image/')) return;
+      const reader = new FileReader();
+      reader.onload = e => {
+        const img = new Image();
+        img.onload = () => {
+          currentImage = img;
+          preview.src = e.target.result;
+          dropZone.style.display = 'none';
+          previewWrap.style.display = 'flex';
+          buildPalette();
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function buildPalette() {
+      const size = 150;
+      canvas.width = size; canvas.height = size;
+      ctx.drawImage(currentImage, 0, 0, size, size);
+      const pixels = samplePixels(ctx.getImageData(0, 0, size, size).data, 2000);
+      const colors = kmeans(pixels, parseInt(colorCount.value));
+      renderSwatches(colors);
+    }
+
+    function samplePixels(data, maxSamples) {
+      const pixels = [];
+      const total = data.length / 4;
+      const step = Math.max(1, Math.floor(total / maxSamples));
+      for (let i = 0; i < total; i += step) {
+        const idx = i * 4;
+        if (data[idx + 3] < 128) continue;
+        pixels.push([data[idx], data[idx+1], data[idx+2]]);
+      }
+      return pixels;
+    }
+
+    function kmeans(pixels, k, maxIter = 20) {
+      let centers = pixels.filter((_, i) => i % Math.floor(pixels.length / k) === 0).slice(0, k);
+      for (let iter = 0; iter < maxIter; iter++) {
+        const clusters = Array.from({length: k}, () => []);
+        for (const p of pixels) {
+          let best = 0, bestDist = Infinity;
+          for (let j = 0; j < k; j++) {
+            const d = dist(p, centers[j]);
+            if (d < bestDist) { bestDist = d; best = j; }
+          }
+          clusters[best].push(p);
+        }
+        const newCenters = clusters.map((c, j) => c.length ? mean(c) : centers[j]);
+        if (newCenters.every((nc, j) => dist(nc, centers[j]) < 1)) break;
+        centers = newCenters;
+      }
+      return centers.map(c => c.map(Math.round));
+    }
+
+    function dist(a, b) { return (a[0]-b[0])**2 + (a[1]-b[1])**2 + (a[2]-b[2])**2; }
+    function mean(pts) { return pts[0].map((_, i) => pts.reduce((s, p) => s + p[i], 0) / pts.length); }
+
+    function toHex(rgb) { return '#' + rgb.map(v => v.toString(16).padStart(2, '0')).join(''); }
+
+    function renderSwatches(colors) {
+      paletteEl.innerHTML = '';
+      for (const rgb of colors) {
+        const hex = toHex(rgb);
+        const swatch = document.createElement('div');
+        swatch.className = 'swatch';
+        swatch.innerHTML = `<div class="swatch-color" style="background:${hex}"></div><span class="swatch-hex">${hex}</span>`;
+        swatch.addEventListener('click', () => {
+          navigator.clipboard.writeText(hex);
+          swatch.classList.add('copied');
+          swatch.querySelector('.swatch-hex').textContent = 'copied!';
+          setTimeout(() => { swatch.classList.remove('copied'); swatch.querySelector('.swatch-hex').textContent = hex; }, 1200);
+        });
+        paletteEl.appendChild(swatch);
+      }
+    }
+  </script>
+</body>
+</html>
